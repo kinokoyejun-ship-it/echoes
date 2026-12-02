@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Echoes of the Lost Kingdom</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090f19;font-family:system-ui,sans-serif;touch-action:none}
+#wrap{position:relative;width:100%;height:100%;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,#24364b 0,#101b2a 55%,#080d16 100%)}
+canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);image-rendering:pixelated;image-rendering:crisp-edges;box-shadow:0 0 0 2px #52647b,0 18px 70px #000b;background:#111b27}
+#hud{position:absolute;inset:0;pointer-events:none;color:#f4edcf;text-shadow:2px 2px #18202b}
+#brand{position:absolute;left:3.2%;top:4%;font:10px 'Press Start 2P',monospace;letter-spacing:1px;color:#d6e8e2}
+#stats{position:absolute;right:3.2%;top:3.5%;text-align:right;font-size:12px;line-height:1.7}
+#health{display:flex;gap:4px;justify-content:flex-end;margin-bottom:4px}
+.heart{width:13px;height:12px;background:#e76d72;clip-path:polygon(50% 100%,0 42%,0 18%,20% 0,42% 0,50% 18%,58% 0,80% 0,100% 18%,100% 42%)}
+.heart.empty{background:#46515e}
+#hint{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);font-size:11px;color:#e4e6d5;white-space:nowrap;background:#111b2acc;padding:7px 12px;border:1px solid #71808a66;border-radius:4px}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:#08111bcc;color:#f4edcf;text-align:center}
+.panel{width:min(88%,520px);padding:28px 22px;background:linear-gradient(145deg,#263c4c,#172638);border:3px solid #91a99c;box-shadow:0 0 0 5px #101b29,0 18px 60px #000b}
+h1{font:clamp(17px,3vw,27px) 'Press Start 2P',monospace;line-height:1.65;color:#e9d99f;margin:0 0 12px}
+.sub{font-size:13px;color:#b8d0c5;line-height:1.7;margin-bottom:22px}
+button{pointer-events:auto;border:2px solid #e7d79e;background:#b67c50;color:#fff3cf;padding:12px 20px;font-weight:800;font-size:14px;box-shadow:0 4px 0 #754d39;border-radius:3px}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #754d39}
+#touch{position:absolute;inset:auto 0 4%;display:none;justify-content:space-between;padding:0 4%;pointer-events:none}
+.pad,.actions{display:flex;gap:9px;align-items:end}
+.ctrl{pointer-events:auto;width:49px;height:49px;border-radius:8px;background:#26394dcc;border:2px solid #b4c5b6;color:#fff;font-size:20px;display:grid;place-items:center;box-shadow:0 4px #111b29}
+.ctrl.wide{width:57px;height:57px}
+@media(pointer:coarse){#touch{display:flex}#hint{bottom:22%}#brand{font-size:8px}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="game" width="384" height="216"></canvas>
+<div id="hud">
+ <div id="brand">ECHOES <span style="color:#d9b77c">/</span> LOST KINGDOM</div>
+ <div id="stats"><div id="health"></div><div>✦ <span id="crystals">0</span> / 8</div><div id="area">WHISPERING WOODS</div></div>
+ <div id="hint">A / D 이동　SPACE 점프　J 공격　K 대시</div>
+</div>
+<div id="touch">
+ <div class="pad"><button class="ctrl" data-key="left">◀</button><button class="ctrl" data-key="right">▶</button></div>
+ <div class="actions"><button class="ctrl" data-key="attack">⚔</button><button class="ctrl wide" data-key="jump">↑</button><button class="ctrl" data-key="dash">✧</button></div>
+</div>
+<div id="overlay"><div class="panel">
+<h1>ECHOES OF THE<br>LOST KINGDOM</h1>
+<div class="sub">잊힌 왕국의 메아리가 숲 깊은 곳에서 들려온다.<br>작은 수호자 루미와 함께 사라진 빛을 찾아라.</div>
+<button id="start">모험 시작</button>
+<div style="font-size:9px;color:#9eb3ad;margin-top:17px">탐험 · 전투 · 발견</div>
+</div></div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),g=c.getContext('2d');
+g.imageSmoothingEnabled=false;
+const W=384,H=216;
+const keys={left:false,right:false,jump:false,attack:false,dash:false};
+let started=false,frame=0,camera=0,crystals=0,shake=0,zone=0,won=false;
+const worldW=1900, floor=178;
+const player={x:34,y:130,vx:0,vy:0,w:12,h:19,face:1,hp:5,max:5,on:false,atk:0,atkCd:0,dash:0,dashCd:0,inv:0,anim:0};
+const platforms=[
+{x:0,y:178,w:420,h:50},{x:465,y:178,w:300,h:50},{x:805,y:178,w:330,h:50},
+{x:1175,y:178,w:320,h:50},{x:1535,y:178,w:365,h:50},
+{x:140,y:143,w:54,h:8},{x:240,y:119,w:55,h:8},{x:360,y:145,w:65,h:8},
+{x:520,y:142,w:65,h:8},{x:640,y:116,w:58,h:8},{x:850,y:142,w:70,h:8},
+{x:980,y:118,w:60,h:8},{x:1100,y:145,w:65,h:8},{x:1260,y:140,w:70,h:8},
+{x:1380,y:112,w:60,h:8},{x:1580,y:142,w:70,h:8},{x:1710,y:116,w:70,h:8}
+];
+const enemies=[
+{x:190,y:164,home:190,min:160,max:260,hp:2,type:0,dir:1,alive:true},
+{x:560,y:164,home:560,min:500,max:700,hp:3,type:1,dir:-1,alive:true},
+{x:900,y:164,home:900,min:830,max:1080,hp:2,type:0,dir:1,alive:true},
+{x:1315,y:164,home:1315,min:1200,max:1450,hp:3,type:1,dir:-1,alive:true},
+{x:1640,y:164,home:1640,min:1560,max:1810,hp:4,type:2,dir:1,alive:true}
+];
+const shards=[{x:164,y:127},{x:267,y:103},{x:390,y:129},{x:550,y:126},{x:666,y:100},{x:884,y:126},{x:1007,y:102},{x:1410,y:96}];
+const particles=[];
+function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,h)}
+function pixel(x,y,col){rect(x,y,1,1,col)}
+function rng(n){return (Math.sin(n*127.1+311.7)*43758.5453)%1}
+function drawBackground(){
+ let grad=g.createLinearGradient(0,0,0,H);grad.addColorStop(0,'#172b40');grad.addColorStop(.55,'#294653');grad.addColorStop(1,'#526b61');g.fillStyle=grad;g.fillRect(0,0,W,H);
+ // distant moon and stars
+ g.fillStyle='#d6d9b5';g.globalAlpha=.8;g.beginPath();g.arc(310-camera*.025,38,13,0,Math.PI*2);g.fill();g.globalAlpha=1;
+ for(let i=0;i<28;i++){let x=((i*47-camera*.08)%420+420)%420,y=12+(i*29)%75;rect(x,y,1,1,'#d7e5c7')}
+ // layered silhouettes
+ for(let layer=0;layer<3;layer++){
+  let speed=[.12,.25,.42][layer],base=[116,139,158][layer],col=['#203d4a','#244b4b','#31594d'][layer];
+  for(let i=-1;i<10;i++){
+   let x=i*65-((camera*speed)%65);
+   rect(x+12,base-43,7,48,col);rect(x+3,base-32,25,18,col);rect(x+7,base-48,17,19,col);rect(x-2,base-18,34,17,col);
+   rect(x+9,base-55,4,9,layer===0?'#31535a':col);
+  }
+ }
+ // glowing motes
+ for(let i=0;i<13;i++){let x=((i*37-frame*.18)%410+410)%410,y=55+(i*31)%95;rect(x,y,2,2,i%3?'#a5d8ad':'#f0d68e')}
+}
+function drawTerrain(){
+ for(const p of platforms){
+  let x=p.x-camera;if(x+p.w<0||x>W)continue;
+  rect(x,p.y,p.w,p.h,'#263c3a');rect(x,p.y,p.w,3,'#91a779');rect(x,p.y+3,p.w,2,'#59775e');
+  for(let i=5;i<p.w;i+=13){rect(x+i,p.y+10,5,2,'#354e45');rect(x+i+4,p.y+23,3,3,'#1d3032');}
+  for(let i=7;i<p.w;i+=29){rect(x+i,p.y-3,2,3,'#c1c28b');rect(x+i+3,p.y-2,2,2,'#d7d29a')}
+ }
+}
+function drawTreeDetails(){
+ for(let i=0;i<45;i++){let wx=i*47+((i*17)%23),x=wx-camera;if(x<0||x>W)continue;let y=160+(i*13)%15;rect(x,y,2,5,'#172d2d');rect(x-2,y-3,6,3,i%2?'#63876a':'#77966c')}
+}
+function drawLumi(){
+ let x=Math.round(player.x-camera),y=Math.round(player.y);
+ g.save();if(player.face<0){g.translate(x+12,0);g.scale(-1,1);x=0}else x= x;
+ const bob=player.on?Math.sin(player.anim*.35)*.5:0;
+ if(player.inv%6<3)g.globalAlpha=.55;
+ // shadow
+ rect(player.face<0?0:x+1,player.y+18,10,2,'#182a2a');
+ // cape
+ rect(x+2,y+9+bob,8,7,'#547d83');rect(x+1,y+14+bob,4,4,'#365a68');rect(x+8,y+14+bob,3,3,'#365a68');
+ // body
+ rect(x+3,y+7+bob,7,10,'#e7d9ad');rect(x+2,y+9+bob,9,6,'#d7c49a');
+ // ears/hood
+ rect(x+2,y+1+bob,3,6,'#d8c99e');rect(x+8,y+1+bob,3,6,'#d8c99e');rect(x+3,y+bob,7,8,'#e9d9b2');rect(x+4,y-1+bob,5,3,'#f1e4c3');
+ // face
+ rect(x+4,y+4+bob,2,2,'#283d48');rect(x+8,y+4+bob,2,2,'#283d48');pixel(x+5,y+4+bob,'#fff2ce');pixel(x+9,y+4+bob,'#fff2ce');
+ // scarf
+ rect(x+1,y+8+bob,10,2,'#d87967');rect(x+8,y+9+bob,4,5,'#b95d5d');
+ // feet
+ rect(x+3,y+16+bob,3,3,'#394c54');rect(x+8,y+16+bob,3,3,'#394c54');
+ if(player.atk>0){rect(x+11,y+7,8,2,'#f5e6b1');rect(x+17,y+4,2,8,'#fff4d1');rect(x+13,y+3,6,1,'#d8f1df')}
+ if(player.dash>0){g.globalAlpha=.35;rect(x-7,y+4,10,13,'#9de0cb');rect(x-14,y+7,8,8,'#9de0cb')}
+ g.restore();
+}
+function drawEnemy(e){
+ let x=Math.round(e.x-camera),y=e.y;if(x<-20||x>W+20)return;
+ const col=e.type===0?'#8fc5a1':e.type===1?'#d49a70':'#a88cc7';
+ rect(x+1,y+10,15,3,'#172d31');rect(x,y+5,16,8,col);rect(x+3,y+2,10,5,col);
+ rect(x+4,y+6,2,2,'#20363b');rect(x+10,y+6,2,2,'#20363b');
+ rect(x+3,y+12,3,2,'#547f75');rect(x+11,y+12,3,2,'#547f75');
+ if(e.type===2){rect(x+5,y-2,6,3,'#e7d6a0');rect(x+7,y-5,2,4,'#e7d6a0')}
+ if(e.hp< (e.type===1?3:e.type===2?4:2)){rect(x+3,y-4,10,2,'#293b42');rect(x+3,y-4,Math.max(1,e.hp*3),2,'#e77b70')}
+}
+function drawShard(s){let x=Math.round(s.x-camera),y=s.y+Math.sin(frame*.12+s.x)*2;if(x<-8||x>W+8)return;rect(x+2,y,3,2,'#fff0b4');rect(x+1,y+2,5,5,'#70d9c4');rect(x+2,y+7,3,2,'#b2f1d5');pixel(x+2,y+3,'#efffe0')}
+function burst(x,y,col,n=7){for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*2.5,vy:(Math.random()-.8)*2.4,life:18+Math.random()*12,col})}
+function drawParticles(){for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life--;rect(p.x-camera,p.y,2,2,p.col);if(p.life<=0)particles.splice(i,1)}}
+function update(){
+ frame++;player.anim++;
+ if(player.inv>0)player.inv--;if(player.atkCd>0)player.atkCd--;if(player.dashCd>0)player.dashCd--;if(player.atk>0)player.atk--;
+ let move=(keys.right?1:0)-(keys.left?1:0);
+ if(player.dash>0){player.vx=player.face*4.6;player.dash--;if(frame%2===0)burst(player.x+6,player.y+10,'#9de0cb',2)}
+ else {player.vx=move*1.45;if(move)player.face=move}
+ if(keys.dash&&player.dashCd===0){player.dash=9;player.dashCd=48;player.inv=12;keys.dash=false;burst(player.x+6,player.y+10,'#9de0cb',8)}
+ if(keys.jump&&player.on){player.vy=-4.7;player.on=false;burst(player.x+6,player.y+18,'#c7d7a1',4)}
+ if(keys.attack&&player.atkCd===0){player.atk=9;player.atkCd=22;keys.attack=false;for(const e of enemies){if(e.alive&&Math.abs((e.x+7)-(player.x+6+player.face*13))<17&&Math.abs(e.y-player.y)<23){e.hp--;e.x+=player.face*5;shake=3;burst(e.x+8,e.y+7,'#f1d99b',7);if(e.hp<=0){e.alive=false;burst(e.x+8,e.y+7,'#9bd9b4',12)}}}}
+ player.vy+=.23;player.x+=player.vx;player.y+=player.vy;player.x=Math.max(0,Math.min(worldW-15,player.x));player.on=false;
+ for(const p of platforms){if(player.x+10>p.x&&player.x+2<p.x+p.w&&player.y+19>=p.y&&player.y+19-player.vy<=p.y&&player.vy>=0){player.y=p.y-19;player.vy=0;player.on=true}}
+ if(player.y>230){player.hp--;player.x=Math.max(25,player.x-70);player.y=120;player.vy=0;player.inv=60}
+ for(const e of enemies){if(!e.alive)continue;e.x+=e.dir*(e.type===2?.65:.38);if(e.x<e.min||e.x>e.max)e.dir*=-1;
+  if(player.inv===0&&Math.abs(player.x-e.x)<13&&Math.abs(player.y-e.y)<16){player.hp--;player.inv=65;player.vy=-2;shake=5;burst(player.x+6,player.y+9,'#e77b70',8)}
+ }
+ for(let i=shards.length-1;i>=0;i--){let s=shards[i];if(Math.abs(player.x+6-s.x)<10&&Math.abs(player.y+9-s.y)<14){shards.splice(i,1);crystals++;burst(s.x,s.y,'#8cebd1',12)}}
+ camera=Math.max(0,Math.min(worldW-W,player.x-150));
+ if(player.hp<=0){player.hp=5;player.x=34;player.y=130;player.vx=player.vy=0;crystals=Math.max(0,crystals-1);camera=0}
+ zone=player.x<430?0:player.x<800?1:player.x<1180?2:3;
+ document.getElementById('crystals').textContent=crystals;
+ document.getElementById('area').textContent=['WHISPERING WOODS','ANCIENT PATH','MOSSY RUINS','SUNKEN SANCTUM'][zone];
+ document.getElementById('health').innerHTML=Array.from({length:5},(_,i)=>`<i class="heart ${i>=player.hp?'empty':''}"></i>`).join('');
+ if(player.x>1840&&!won){won=true;document.getElementById('overlay').style.display='grid';document.querySelector('.panel').innerHTML='<h1>THE LIGHT<br>RETURNS</h1><div class="sub">루미는 잊힌 왕국의 첫 번째 메아리를 되찾았다.<br>모험은 이제 막 시작되었다.</div><button id="again">다시 탐험하기</button>';document.getElementById('again').onclick=()=>{won=false;player.x=34;player.y=130;player.hp=5;crystals=0;shards.splice(0,shards.length,...[{x:164,y:127},{x:267,y:103},{x:390,y:129},{x:550,y:126},{x:666,y:100},{x:884,y:126},{x:1007,y:102},{x:1410,y:96}]);enemies.forEach((e,i)=>{e.alive=true;e.hp=[2,3,2,3,4][i];e.x=e.home});document.getElementById('overlay').style.display='none';document.querySelector('.panel').innerHTML='';}};
+}
+function render(){
+ g.save();if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.7;if(shake<.3)shake=0}
+ drawBackground();drawTerrain();drawTreeDetails();shards.forEach(drawShard);enemies.forEach(e=>e.alive&&drawEnemy(e));drawLumi();drawParticles();
+ // subtle foreground grass and frame vignette
+ for(let i=0;i<30;i++){let x=(i*19-camera*.7)%400;if(x<0)x+=400;rect(x,194+(i*7)%17,2,3,i%2?'#78936b':'#536f5e')}
+ g.restore();
+}
+function loop(){if(started){update();render()}requestAnimationFrame(loop)}
+function setKey(k,v){if(k==='left')keys.left=v;else if(k==='right')keys.right=v;else if(v)keys[k]=true}
+window.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp',' ','a','d','j','k','A','D','J','K'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')keys.left=true;if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')keys.right=true;if(e.key===' '||e.key==='ArrowUp'||e.key==='w')keys.jump=true;if(e.key==='j'||e.key==='J'||e.key==='x')keys.attack=true;if(e.key==='k'||e.key==='K'||e.key==='Shift')keys.dash=true});
+window.addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')keys.left=false;if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')keys.right=false;if(e.key===' '||e.key==='ArrowUp'||e.key==='w')keys.jump=false});
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();setKey(k,true)});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,e=>{e.preventDefault();setKey(k,false)}))});
+document.getElementById('start').onclick=()=>{started=true;document.getElementById('overlay').style.display='none';loop()};
+render();
+})();
+</script>
+</body>
+</html>
