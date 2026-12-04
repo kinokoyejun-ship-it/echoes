@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Echoes of the Lost Kingdom</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111827;color:#f8f3e7;font-family:system-ui,-apple-system,sans-serif;touch-action:none}
+body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#354568 0%,#1a2740 55%,#101827 100%)}
+#shell{width:min(100vw,calc(100vh * 16 / 9));position:relative;aspect-ratio:16/9;box-shadow:0 18px 70px #0009;border:2px solid #7584a2;border-radius:12px;overflow:hidden;background:#18243b}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#hud{position:absolute;inset:0;pointer-events:none;padding:clamp(8px,2vw,18px);display:flex;justify-content:space-between;align-items:flex-start;text-shadow:2px 2px #18243b}
+.panel{background:#17243bdc;border:2px solid #8d9bb8;border-radius:8px;padding:7px 10px;box-shadow:0 3px 0 #0d1425}
+#brand{font-weight:900;letter-spacing:1px;font-size:clamp(10px,1.5vw,16px);color:#ffe7a4}
+#area{font-size:clamp(9px,1.15vw,13px);color:#d4e5ff;margin-top:2px}
+#stats{font-size:clamp(9px,1.2vw,13px);text-align:right;line-height:1.65}
+#hint{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);font-size:clamp(9px,1.25vw,13px);background:#17243bdc;border:1px solid #9aa8c1;border-radius:20px;padding:5px 12px;white-space:nowrap;pointer-events:none}
+#controls{position:absolute;inset:auto 0 3% 0;display:flex;justify-content:space-between;padding:0 4%;pointer-events:none}
+.cluster{display:flex;gap:10px;align-items:end}
+.ctrl{pointer-events:auto;width:clamp(42px,7vw,66px);height:clamp(42px,7vw,66px);border:2px solid #d7e1f4;border-radius:14px;background:#263b5dcc;color:white;font-size:clamp(16px,2.4vw,25px);font-weight:900;box-shadow:0 4px 0 #111d31;touch-action:none;user-select:none;-webkit-user-select:none}
+.ctrl:active{transform:translateY(3px);box-shadow:0 1px 0 #111d31;background:#49628a}
+#start{position:absolute;inset:0;display:grid;place-items:center;background:#101a2ccc}
+#start .card{width:min(82%,440px);text-align:center;padding:24px 20px;background:#1b2b48;border:3px solid #aab8d2;border-radius:14px;box-shadow:0 8px 0 #0b1322}
+#start h1{font-size:clamp(19px,3.3vw,34px);margin:0 0 6px;color:#ffe6a0}
+#start p{font-size:clamp(11px,1.6vw,15px);line-height:1.6;color:#d7e4f7}
+#start button{border:0;border-radius:9px;padding:11px 28px;background:#f2c66d;color:#30243a;font-weight:900;font-size:16px;box-shadow:0 4px 0 #a36d42}
+@media(hover:hover) and (pointer:fine){#controls{opacity:.45}}
+</style>
+</head>
+<body>
+<div id="shell">
+<canvas id="game" width="480" height="270"></canvas>
+<div id="hud"><div class="panel"><div id="brand">ECHOES <span style="color:#d7e4f7;font-weight:500">OF THE LOST KINGDOM</span></div><div id="area">속삭임의 숲</div></div><div id="stats" class="panel">❤ ❤ ❤<br>조각 0</div></div>
+<div id="hint">이동 A / D · 점프 Space · 공격 J · 대시 K</div>
+<div id="controls">
+ <div class="cluster"><button class="ctrl" data-key="left">◀</button><button class="ctrl" data-key="right">▶</button></div>
+ <div class="cluster"><button class="ctrl" data-key="attack">✦</button><button class="ctrl" data-key="dash">➤</button><button class="ctrl" data-key="jump">▲</button></div>
+</div>
+<div id="start"><div class="card"><h1>Echoes of the Lost Kingdom</h1><p>작은 수호자 루미와 함께 잊힌 왕국의 메아리를 찾아 떠나자.<br>조각을 모으고, 길을 탐험하고, 숲의 수호자를 상대해 봐!</p><button id="play">모험 시작</button></div></div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;
+const W=480,H=270,worldW=2200;
+const keys={left:false,right:false,attack:false,dash:false,jump:false};
+let jumpQueued=false,started=false,camera=0,shards=0,attackTimer=0,dashTimer=0,invuln=0,frame=0;
+const player={x:42,y:180,vx:0,vy:0,w:18,h:25,on:false,face:1,hp:3};
+const platforms=[
+[0,238,370,32],[410,220,250,50],[700,238,300,32],[1050,218,270,52],[1370,238,300,32],[1720,218,230,52],[2010,238,250,32],
+[165,190,65,9],[300,158,70,9],[505,176,75,9],[790,188,65,9],[920,155,75,9],[1150,172,70,9],[1450,185,75,9],[1590,150,70,9],[1810,170,75,9],[1940,145,65,9]
+];
+const enemies=[{x:285,y:216,alive:true,hp:2},{x:590,y:198,alive:true,hp:2},{x:875,y:216,alive:true,hp:2},{x:1240,y:196,alive:true,hp:2},{x:1535,y:216,alive:true,hp:2},{x:1870,y:196,alive:true,hp:2}];
+const pickups=[{x:190,y:170,taken:false},{x:535,y:156,taken:false},{x:940,y:135,taken:false},{x:1175,y:152,taken:false},{x:1620,y:130,taken:false},{x:1965,y:125,taken:false}];
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function pixel(x,y,w,h,col){rect(x-camera,y,w,h,col)}
+function drawBackground(){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#283b62');g.addColorStop(.62,'#53627c');g.addColorStop(1,'#b17b70');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#f8e7b2';ctx.globalAlpha=.8;ctx.beginPath();ctx.arc(385,48,19,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ for(let layer=0;layer<3;layer++){const speed=[.12,.25,.42][layer],base=[160,190,218][layer];for(let i=-1;i<9;i++){let x=((i*100-camera*speed)%900+900)%900-40;ctx.fillStyle=['#344968','#2a4058','#20374d'][layer];ctx.beginPath();ctx.moveTo(x,base);ctx.lineTo(x+35,base-70-layer*8);ctx.lineTo(x+83,base);ctx.fill()}}
+ for(let i=0;i<22;i++){let x=((i*83-camera*.55)%520+520)%520,y=65+(i*47%130)+Math.sin(frame*.04+i)*5;ctx.fillStyle=i%3?'#f4d98b':'#b5e7c4';ctx.globalAlpha=.35+Math.sin(frame*.08+i)*.2;ctx.fillRect(x,y,2,2)}ctx.globalAlpha=1;
+ // distant glowing trees
+ for(let i=0;i<9;i++){let x=((i*137-camera*.32)%620+620)%620;ctx.fillStyle='#20394b';ctx.fillRect(x+17,120,7,100);ctx.fillStyle='#315a59';ctx.fillRect(x,95,42,44);ctx.fillRect(x+7,82,28,20);ctx.fillStyle='#6e9b7d';ctx.fillRect(x+8,104,3,3);ctx.fillRect(x+30,115,3,3)}
+}
+function drawGround(){
+ for(const p of platforms){let [x,y,w,h]=p;pixel(x,y,w,h,'#3d594f');pixel(x,y,w,4,'#8eaa78');for(let xx=0;xx<w;xx+=12){pixel(x+xx,y+7,7,3,'#526b59');pixel(x+xx+4,y+18,4,3,'#304b49')}pixel(x,y+h-4,w,4,'#263c43')}
+ for(let x=0;x<worldW;x+=37){pixel(x,233,2,5,'#a7c27c');pixel(x+3,235,2,3,'#7eaa70')}
+}
+function drawLumi(){
+ const x=Math.round(player.x-camera),y=Math.round(player.y),blink=invuln>0&&Math.floor(frame/4)%2===0;if(blink)return;
+ ctx.save();if(player.face<0){ctx.translate(x+18,0);ctx.scale(-1,1);ctx.translate(-x,0)}
+ ctx.fillStyle='#17253b88';ctx.fillRect(x-2,y+23,22,4);
+ // cape and hood silhouette
+ ctx.fillStyle='#a94f62';ctx.fillRect(x+3,y+13,13,9);ctx.fillStyle='#e58c83';ctx.fillRect(x+4,y+14,10,2);ctx.fillRect(x+2,y+20,4,3);
+ ctx.fillStyle='#c08a59';ctx.fillRect(x+3,y+2,13,15);ctx.fillRect(x+1,y+5,3,8);ctx.fillRect(x+14,y+4,4,8);
+ ctx.fillStyle='#f2cc86';ctx.fillRect(x+4,y+3,11,12);ctx.fillRect(x+2,y+6,2,5);ctx.fillRect(x+15,y+5,2,5);
+ ctx.fillStyle='#a9755d';ctx.fillRect(x+5,y+10,10,6);
+ ctx.fillStyle='#fae8ca';ctx.fillRect(x+5,y+7,10,9);
+ ctx.fillStyle='#29364d';ctx.fillRect(x+7,y+9,2,3);ctx.fillRect(x+12,y+9,2,3);
+ ctx.fillStyle='#fff';ctx.fillRect(x+7,y+9,1,1);ctx.fillRect(x+12,y+9,1,1);
+ ctx.fillStyle='#e98f8b';ctx.fillRect(x+5,y+13,2,1);ctx.fillRect(x+14,y+13,2,1);ctx.fillStyle='#9c5b56';ctx.fillRect(x+9,y+14,3,1);
+ ctx.fillStyle='#e97970';ctx.fillRect(x+4,y+16,12,3);ctx.fillRect(x+13,y+18,5,3);ctx.fillStyle='#ffdf8c';ctx.fillRect(x+8,y+17,2,2);
+ ctx.fillStyle='#493f55';ctx.fillRect(x+4,y+21,5,4);ctx.fillRect(x+12,y+21,5,4);ctx.fillStyle='#d8a66b';ctx.fillRect(x+4,y+21,5,1);ctx.fillRect(x+12,y+21,5,1);
+ ctx.restore();
+ if(attackTimer>0){ctx.fillStyle='#fff1bd';ctx.fillRect(x+(player.face>0?16:-12),y+9,12,3);ctx.fillStyle='#f6c76f';ctx.fillRect(x+(player.face>0?22:-15),y+6,5,2)}
+}
+function drawEnemies(){for(const e of enemies){if(!e.alive)continue;let x=e.x-camera;if(x<-20||x>W+20)continue;ctx.fillStyle='#17243b77';ctx.fillRect(x-2,e.y+15,22,4);ctx.fillStyle='#536c83';ctx.fillRect(x+2,e.y+4,15,12);ctx.fillRect(x,e.y+8,19,8);ctx.fillStyle='#8bb3a1';ctx.fillRect(x+4,e.y+2,11,4);ctx.fillStyle='#f3d89a';ctx.fillRect(x+5,e.y+8,2,3);ctx.fillRect(x+12,e.y+8,2,3);ctx.fillStyle='#263b50';ctx.fillRect(x+4,e.y+17,4,3);ctx.fillRect(x+13,e.y+17,4,3)}}
+function drawPickups(){for(const p of pickups){if(p.taken)continue;let x=p.x-camera,y=p.y+Math.sin(frame*.08+p.x)*3;ctx.fillStyle='#fff0a8';ctx.fillRect(x-4,y-4,9,9);ctx.fillStyle='#f0b95c';ctx.fillRect(x-2,y-2,5,5);ctx.fillStyle='#fff';ctx.fillRect(x-1,y-1,2,2)}}
+function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function update(){
+ frame++;if(!started)return;
+ if(keys.left){player.vx-=.55;player.face=-1}if(keys.right){player.vx+=.55;player.face=1}
+ player.vx*=.82;player.vx=Math.max(-3.1,Math.min(3.1,player.vx));
+ if(jumpQueued&&player.on){player.vy=-7.7;player.on=false}jumpQueued=false;
+ if(keys.dash&&dashTimer<=0){dashTimer=12;player.vx=player.face*7.2;player.vy*=.3}
+ if(dashTimer>0)dashTimer--;
+ player.vy=Math.min(8,player.vy+.36);
+ let oldY=player.y;player.x+=player.vx;player.x=Math.max(0,Math.min(worldW-player.w,player.x));player.y+=player.vy;player.on=false;
+ for(const p of platforms){let [x,y,w,h]=p;if(player.x+player.w>x&&player.x<x+w&&oldY+player.h<=y+5&&player.y+player.h>=y&&player.vy>=0){player.y=y-player.h;player.vy=0;player.on=true}}
+ if(player.y>H+40){player.y=170;player.x=Math.max(20,player.x-80);player.vy=0;player.hp=Math.max(1,player.hp-1)}
+ if(attackTimer>0)attackTimer--;if(invuln>0)invuln--;
+ if(keys.attack&&attackTimer<=0){attackTimer=17;for(const e of enemies){if(e.alive&&Math.abs((e.x+9)-(player.x+9+player.face*18))<28&&Math.abs(e.y-player.y)<30){e.hp--;if(e.hp<=0)e.alive=false}}}
+ for(const e of enemies){if(e.alive&&overlap({x:player.x,y:player.y,w:player.w,h:player.h},{x:e.x,y:e.y,w:19,h:20})&&invuln<=0){player.hp--;invuln=65;player.vx=player.x<e.x?-3:3;if(player.hp<=0){player.hp=3;player.x=42;player.y=180;camera=0;for(const en of enemies){en.alive=true;en.hp=2}}}}
+ for(const p of pickups){if(!p.taken&&Math.abs(player.x+9-p.x)<17&&Math.abs(player.y+12-p.y)<25){p.taken=true;shards++}}
+ camera=Math.max(0,Math.min(worldW-W,player.x-W*.38));
+ document.getElementById('shards').textContent=shards;
+ document.getElementById('stats').innerHTML='❤ '.repeat(player.hp)+'<br>조각 '+shards+' / '+pickups.length;
+ const zones=['속삭임의 숲','잊힌 정원','달빛 유적','왕국의 경계'];document.getElementById('area').textContent=zones[Math.min(3,Math.floor(player.x/550))];
+}
+function render(){ctx.clearRect(0,0,W,H);drawBackground();drawGround();drawPickups();drawEnemies();drawLumi();requestAnimationFrame(render)}
+function loop(){update();requestAnimationFrame(loop)}
+function press(k){
+ if(k==='jump'){if(!keys.jump)jumpQueued=true;keys.jump=true}
+ else if(k==='attack'){keys.attack=true}
+ else if(k==='dash'){if(!keys.dash)keys.dash=true}
+ else keys[k]=true;
+}
+function release(k){keys[k]=false}
+function clearInputs(){for(const k of Object.keys(keys))keys[k]=false;jumpQueued=false}
+window.addEventListener('keydown',e=>{let k=e.code;if(['ArrowLeft','ArrowRight','Space','ArrowUp','KeyW','KeyA','KeyD','KeyJ','KeyK'].includes(k))e.preventDefault();
+ if(k==='ArrowLeft'||k==='KeyA')press('left');if(k==='ArrowRight'||k==='KeyD')press('right');if(k==='Space'||k==='ArrowUp'||k==='KeyW')press('jump');if(k==='KeyJ')press('attack');if(k==='KeyK')press('dash')});
+window.addEventListener('keyup',e=>{let k=e.code;if(k==='ArrowLeft'||k==='KeyA')release('left');if(k==='ArrowRight'||k==='KeyD')release('right');if(k==='Space'||k==='ArrowUp'||k==='KeyW')release('jump');if(k==='KeyJ')release('attack');if(k==='KeyK')release('dash')});
+document.querySelectorAll('.ctrl').forEach(b=>{
+ const k=b.dataset.key;
+ b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(k)});
+ const up=e=>{e.preventDefault();release(k)};
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,up));
+});
+window.addEventListener('blur',clearInputs);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInputs()});
+document.getElementById('play').addEventListener('click',()=>{started=true;document.getElementById('start').style.display='none'});
+render();loop();
+})();
+</script>
+</body></html>
